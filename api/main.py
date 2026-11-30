@@ -51,6 +51,29 @@ def root():
     }
 
 
+@app.get("/map")
+def work_map():
+    """Every work placed in two dimensions by meaning (src/model/map.py)."""
+    rec = _rec()
+    if getattr(app.state, "map", None) is None:
+        from src.model import map as work_map_model
+
+        keys = rec.df["key"].tolist()
+        xy = work_map_model.load(keys)
+        if xy is None:
+            if rec.embeddings is None:
+                raise HTTPException(404, "The map needs embeddings: run python -m src.model.embeddings.")
+            xy = work_map_model.layout(rec.embeddings)
+            work_map_model.save(keys, xy)
+        app.state.map = {
+            "keys": keys,
+            "titles": rec.df["title"].tolist(),
+            "domains": rec.df["domain"].tolist(),
+            "xy": [[round(float(a), 4), round(float(b), 4)] for a, b in xy],
+        }
+    return app.state.map
+
+
 @app.get("/search")
 def search(q: str = Query(..., min_length=2), n: int = Query(10, ge=1, le=50)):
     """Find works whose title contains `q`."""

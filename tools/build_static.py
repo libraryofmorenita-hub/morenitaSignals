@@ -70,6 +70,17 @@ def build(rec: Recommender, docs: Path = DOCS) -> None:
             rows.append([neighbor_rows(rec, i, m, "domain", BRIDGES), neighbor_rows(rec, i, m, None, NEAR)])
         (data / f"neighbors-{m}.json").write_text(json.dumps(rows, separators=(",", ":")))
 
+    if rec.embeddings is not None:
+        from src.model import map as work_map
+
+        keys = df["key"].tolist()
+        xy = work_map.load(keys)
+        if xy is None:
+            xy = work_map.layout(rec.embeddings)
+            if docs == DOCS:
+                work_map.save(keys, xy)
+        (data / "map.json").write_text(json.dumps(np.round(xy, 4).tolist(), separators=(",", ":")))
+
     info = {
         "message": "Morenita Signals (static build)",
         "works": int(len(df)),
