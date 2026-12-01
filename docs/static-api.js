@@ -93,9 +93,15 @@
     return { center: ws[idx].key, nodes: [...nodes.values()], edges, method };
   }
 
+  async function map() {
+    const [ws, xy] = await Promise.all([works(), json('data/map.json')]);
+    return { keys: ws.map((w) => w.key), titles: ws.map((w) => w.title), domains: ws.map((w) => w.domain), xy };
+  }
+
   window.signalsStatic = async function (path) {
     const u = new URL(path, location.href);
     if (u.pathname.endsWith('/search')) return search(u.searchParams.get('q') || '', Number(u.searchParams.get('n') || 10));
+    if (u.pathname.endsWith('/map')) return map();
     if (u.pathname.endsWith('/graph')) return graph(u.searchParams.get('ref') || '', u.searchParams.get('method'));
     return info();
   };

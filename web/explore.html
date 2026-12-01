@@ -39,6 +39,12 @@
   .methods button:disabled { opacity: .35; cursor: not-allowed; }
 
   svg { width: 100%; height: 100%; display: block; cursor: grab; }
+  /* the map of everything: every work placed by meaning, shown on first open */
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; z-index: 1; }
+  #map[hidden] { display: none; }
+  .mapnote { position: absolute; left: 28px; bottom: 54px; max-width: 360px; font-size: 12px; line-height: 1.55; color: var(--dim); z-index: 2; pointer-events: none; }
+  .mapnote b { color: var(--ink); font-weight: 400; }
+  .mapnote[hidden] { display: none; }
   svg:active { cursor: grabbing; }
   .edge { fill: none; stroke: var(--ink); stroke-opacity: .12; transition: stroke-opacity .2s, stroke .2s; }
   .edge.bridge { stroke: var(--accent); stroke-opacity: .32; }
@@ -60,7 +66,7 @@
   .loading { position: absolute; left: 28px; top: 112px; font-size: 12px; color: var(--dim); opacity: 0; transition: opacity .2s; }
   .loading.on { opacity: 1; }
   .empty { position: absolute; left: 50%; top: 55%; transform: translateX(-50%); color: var(--dim); font-size: 14px; text-align: center; max-width: 380px; line-height: 1.6; }
-  .tools { position: absolute; right: 18px; bottom: 18px; display: flex; gap: 6px; }
+  .tools { position: absolute; right: 18px; bottom: 18px; display: flex; gap: 6px; z-index: 2; }
   .tools button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: rgba(17,17,20,.9); cursor: pointer; font-size: 15px; }
   .tools button:hover { border-color: var(--accent); }
   #info { font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; }
@@ -149,6 +155,8 @@
     </header>
     <div class="loading" id="loading">Finding links…</div>
     <svg id="svg" aria-label="Constellation of related works"></svg>
+    <canvas id="map" hidden aria-label="Map of every work, placed by meaning"></canvas>
+    <p class="mapnote" id="mapnote" hidden></p>
     <div class="empty" id="empty" hidden></div>
     <div class="tip" id="tip"></div>
     <div class="toast" id="toast" role="status"></div>
@@ -173,6 +181,7 @@
     <div class="tools">
       <button id="info" title="How Signals finds links" aria-label="How Signals finds links">i</button>
       <button id="share" title="Copy a link to this view" aria-label="Copy a link to this view">⧉</button>
+      <button id="tomap" title="The map of every work" aria-label="Show the map of every work">◎</button>
       <button id="fit" title="Fit to view" aria-label="Fit to view">⤢</button>
       <button id="shuffle" title="Show me something" aria-label="Open a random featured work">✦</button>
     </div>
@@ -390,6 +399,7 @@ function drawTrail() {
 /* ── moving between works ── */
 async function go(ref, opts = {}) {
   const my = ++token, from = center;
+  hideMap();
   clearHover(); $('loading').classList.add('on');
   let g;
   const ck = ref + '|' + (method || '');
@@ -413,6 +423,85 @@ async function go(ref, opts = {}) {
   }
   render(center); panel(); drawTrail(); clearHover();
 }
+
+/* ── the map of everything: every work placed by meaning ──
+   Each dot is one work, colored by art form. Works whose descriptions mean
+   similar things sit close together. Hover to read a title; click to open
+   that work's constellation. */
+const mapEl = $('map'), mapCtx = mapEl.getContext('2d');
+let mapData = null, mapTree = null, mapT = d3.zoomIdentity, mapHover = -1, mapSize = 0;
+const mapZoom = d3.zoom().scaleExtent([0.6, 40]).on('zoom', (e) => { mapT = e.transform; drawMap(); });
+d3.select(mapEl).call(mapZoom).on('dblclick.zoom', null);
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function mapPx(i) {   // a work's position on screen
+  const [x, y] = mapData.xy[i], w = mapEl.clientWidth, h = mapEl.clientHeight;
+  const pad = 70, s = mapSize, ox = (w - s) / 2, oy = (h - s) / 2 + 20;
+  return mapT.apply([ox + pad + x * (s - 2 * pad), oy + pad + y * (s - 2 * pad)]);
+}
+function drawMap() {
+  if (!mapData || mapEl.hidden) return;
+  const dpr = devicePixelRatio || 1, w = mapEl.clientWidth, h = mapEl.clientHeight;
+  if (mapEl.width !== w * dpr || mapEl.height !== h * dpr) { mapEl.width = w * dpr; mapEl.height = h * dpr; }
+  mapSize = Math.min(w, h);
+  mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  mapCtx.clearRect(0, 0, w, h);
+  const color = { book: cssVar('--book'), art: cssVar('--art'), music: cssVar('--music') };
+  const r = Math.max(1.2, Math.min(4, 1.4 * Math.sqrt(mapT.k)));
+  for (const dom of ['book', 'music', 'art']) {   // art last: it is the smallest group
+    mapCtx.fillStyle = color[dom]; mapCtx.globalAlpha = 0.72; mapCtx.beginPath();
+    mapData.domains.forEach((d, i) => {
+      if (d !== dom) return;
+      const [x, y] = mapPx(i);
+      if (x < -5 || y < -5 || x > w + 5 || y > h + 5) return;
+      mapCtx.moveTo(x + r, y); mapCtx.arc(x, y, r, 0, 2 * Math.PI);
+    });
+    mapCtx.fill();
+  }
+  mapCtx.globalAlpha = 1;
+  if (mapHover >= 0) {
+    const [x, y] = mapPx(mapHover);
+    mapCtx.strokeStyle = cssVar('--ink'); mapCtx.lineWidth = 1.5;
+    mapCtx.beginPath(); mapCtx.arc(x, y, r + 4, 0, 2 * Math.PI); mapCtx.stroke();
+  }
+}
+function nearest(e) {
+  const rect = mapEl.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  let best = -1, bd = 14 * 14;   // within 14px of the pointer
+  for (let i = 0; i < mapData.xy.length; i++) {
+    const [x, y] = mapPx(i), d = (x - mx) ** 2 + (y - my) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+mapEl.addEventListener('pointermove', (e) => {
+  if (!mapData) return;
+  const i = nearest(e);
+  if (i !== mapHover) { mapHover = i; drawMap(); }
+  if (i < 0) { tip.classList.remove('on'); mapEl.style.cursor = 'crosshair'; return; }
+  mapEl.style.cursor = 'pointer';
+  showTip(e, `<b>${esc(mapData.titles[i])}</b><span class="tk">${KIND[mapData.domains[i]]}</span>`);
+});
+mapEl.addEventListener('pointerleave', () => { mapHover = -1; tip.classList.remove('on'); drawMap(); });
+mapEl.addEventListener('click', (e) => { if (!mapData) return; const i = nearest(e); if (i >= 0) { hideMap(); go(mapData.keys[i]); } });
+
+async function showMap(opts = {}) {
+  $('loading').classList.add('on');
+  try { mapData = mapData || await api('/map'); }
+  catch (err) { $('loading').classList.remove('on'); if (!center) go(FEATURED[Math.floor(Math.random() * FEATURED.length)]); return; }
+  $('loading').classList.remove('on');
+  if (!opts.fromHistory && location.search) history.pushState({ map: true }, '', location.pathname);
+  mapEl.hidden = false; $('mapnote').hidden = false; $('svg').style.visibility = 'hidden'; $('empty').hidden = true;
+  const n = mapData.keys.length, c = mapData.domains.reduce((a, d) => (a[d] = (a[d] || 0) + 1, a), {});
+  $('mapnote').innerHTML = `<b>${n.toLocaleString()} works, placed by meaning.</b> Works whose descriptions mean similar things sit together. Hover a dot to read it; click to see its links across art forms.`;
+  $('work').innerHTML = `<div class="kind">The whole collection</div><h2>Every work at once</h2>`
+    + `<div class="by">${(c.book || 0).toLocaleString()} books, ${(c.art || 0).toLocaleString()} artworks and ${(c.music || 0).toLocaleString()} musicians.</div>`;
+  $('links').innerHTML = `<p class="note" style="padding:0">Each work's description became a point in a space of meaning. This map flattens that space so neighbors stay neighbors. Distances between far clusters say little; the links you open from here say exactly why two works connect.</p>`;
+  $('trail').innerHTML = ''; center = null; data = null;
+  requestAnimationFrame(drawMap);
+}
+function hideMap() { mapEl.hidden = true; $('mapnote').hidden = true; $('svg').style.visibility = ''; tip.classList.remove('on'); }
+$('tomap').onclick = () => showMap();
 
 /* ── search with keyboard support ── */
 const q = $('q'), sug = $('suggest');
@@ -462,13 +551,13 @@ $('share').onclick = async () => {
 };
 addEventListener('popstate', (e) => {
   const st = e.state || Object.fromEntries(new URLSearchParams(location.search));
-  if (!st.ref) return;
+  if (!st.ref) { showMap({ fromHistory: true }); return; }
   if ((st.method || null) !== method) { method = st.method || null; syncMethods(); }
   go(st.ref, { fromHistory: true });
 });
 $('shuffle').onclick = () => { const pick = FEATURED.filter((f) => f.toLowerCase() !== (data && data.nodes.find((n) => n.key === center).title.toLowerCase()))[Math.floor(Math.random() * (FEATURED.length - 1))]; go(pick); };
 let rz = null;
-addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(fit, 150); });
+addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { fit(); drawMap(); }, 150); });
 
 let defaultMethod = 'tags';
 function syncMethods() {
@@ -490,7 +579,7 @@ api('/').then((info) => {
   });
   if (want && want !== info.method && !(info.method === 'tags')) method = want;
   syncMethods();
-  go(params.get('ref') || FEATURED[Math.floor(Math.random() * FEATURED.length)]);
+  if (params.get('ref')) go(params.get('ref')); else showMap();
 });
 </script>
 </body>
