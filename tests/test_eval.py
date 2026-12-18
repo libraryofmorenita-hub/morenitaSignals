@@ -1,4 +1,11 @@
+from pathlib import Path
+
+import pytest
+
 from src.eval import evaluate
+
+DATA = Path(__file__).resolve().parents[1] / "data" / "clean" / "clean.parquet"
+pytestmark = pytest.mark.skipif(not DATA.exists(), reason="run the pipeline first")
 
 
 def test_scorecard_runs_and_probes_resolve():
