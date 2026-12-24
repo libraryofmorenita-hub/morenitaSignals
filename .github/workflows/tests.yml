@@ -1,0 +1,30 @@
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  quality:
+    # Scores the recommender from the data committed under docs/, with no
+    # heavy dependencies. Runs in seconds and never skips.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest
+      - run: pytest tests/test_eval_static.py -q
+      - name: Scorecard
+        run: python -m src.eval.score_static
+
+  full:
+    # The rest of the suite. Tests needing data/clean/clean.parquet skip here,
+    # which is why the quality job above exists.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: pytest -q
