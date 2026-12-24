@@ -114,8 +114,10 @@ def main(argv=None):
     print(f"{any_m['works']} works, from the data committed under docs/. k={a.k}.\n")
     print(f"{'method':<9}{'probes':>10}{'coverage':>11}{'diversity':>11}")
     for m, r in results.items():
-        print(f"{m:<9}{f'{r['passed']}/{r['scored']}':>10}"
-              f"{r['coverage']:>10.0%}{r['diversity']:>11.0%}")
+        # Built separately: nesting the same quote inside an f-string needs
+        # Python 3.12, and this repo's floor is 3.11.
+        tally = "{}/{}".format(r["passed"], r["scored"])
+        print(f"{m:<9}{tally:>10}{r['coverage']:>10.0%}{r['diversity']:>11.0%}")
 
     missing = [r["query"] for r in any_m["rows"] if r["result"] == "missing"]
     if missing:
